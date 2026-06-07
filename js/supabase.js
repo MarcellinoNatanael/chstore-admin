@@ -73,6 +73,39 @@ async function isAdmin() {
 }
 
 // =============================================
+// LOGIN HISTORY — helper global
+// Dipanggil dari login-admin.js
+// Insert pakai REST fetch langsung agar tidak
+// terpengaruh state session Supabase client
+// =============================================
+async function insertLoginHistory(email, status) {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/login_history`, {
+      method:  'POST',
+      headers: {
+        'Content-Type':  'application/json',
+        'apikey':        SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'Prefer':        'return=minimal',
+      },
+      body: JSON.stringify({
+        email,
+        status,
+        user_agent: navigator.userAgent,
+      }),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      console.warn('insertLoginHistory gagal:', res.status, txt);
+    } else {
+      console.log('login_history tercatat:', status, email);
+    }
+  } catch (e) {
+    console.warn('insertLoginHistory exception:', e);
+  }
+}
+
+// =============================================
 // AUTH GUARDS
 // =============================================
 
@@ -194,7 +227,7 @@ async function getCategories() {
 }
 
 // =============================================
-// WISHLIST HELPERS — tanpa login/user_id
+// WISHLIST HELPERS
 // =============================================
 async function toggleWishlist(productId) {
   try {
@@ -275,7 +308,7 @@ function debounce(fn, delay = 400) {
 }
 
 // =============================================
-// TOAST (admin fallback — customer punya sendiri)
+// TOAST (admin fallback)
 // =============================================
 function showToast(message, type = 'default', duration = 3500) {
   const container = document.getElementById('toastContainer');

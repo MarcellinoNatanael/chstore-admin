@@ -1,7 +1,5 @@
 /* ============================================================
    CHStore — login-admin.js
-   Login admin. Bergantung pada supabase.js
-   (supabaseClient, getCurrentUser, getCurrentProfile)
    ============================================================ */
 'use strict';
 
@@ -29,7 +27,6 @@ function showError(msg) {
     ${msg}`;
   el.classList.add('show');
 }
-
 function hideError() {
   document.getElementById('alertError').classList.remove('show');
 }
@@ -47,7 +44,7 @@ function setLoading(loading) {
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
       </svg>
-      <span id="loginBtnText">Masuk ke Dashboard</span>`;
+      <span>Masuk ke Dashboard</span>`;
   }
 }
 
@@ -56,7 +53,6 @@ function initTogglePass() {
   const btn   = document.getElementById('togglePass');
   const input = document.getElementById('password');
   if (!btn || !input) return;
-
   btn.addEventListener('click', () => {
     const isPass = input.type === 'password';
     input.type   = isPass ? 'text' : 'password';
@@ -67,36 +63,25 @@ function initTogglePass() {
   });
 }
 
-/* ── Ambil role langsung dari user metadata (fallback) ──────── */
+/* ── Ambil role dari profiles / metadata ────────────────────── */
 async function getAdminRole(userId) {
-  // Coba 1: dari tabel profiles
   try {
     const { data, error } = await supabaseClient
       .from('profiles')
       .select('role')
       .eq('id', userId)
       .maybeSingle();
-
-    if (!error && data?.role) {
-      console.log('Role dari profiles:', data.role);
-      return data.role;
-    }
+    if (!error && data?.role) return data.role;
   } catch (e) {
     console.warn('profiles query gagal:', e);
   }
-
-  // Coba 2: dari user metadata (disimpan saat register)
   try {
     const { data: { user } } = await supabaseClient.auth.getUser();
     const metaRole = user?.user_metadata?.role || user?.raw_user_meta_data?.role;
-    if (metaRole) {
-      console.log('Role dari metadata:', metaRole);
-      return metaRole;
-    }
+    if (metaRole) return metaRole;
   } catch (e) {
     console.warn('metadata check gagal:', e);
   }
-
   return null;
 }
 
@@ -107,26 +92,17 @@ async function doLogin() {
   const email    = document.getElementById('email').value.trim();
   const password = document.getElementById('password').value;
 
-  if (!email || !password) {
-    showError('Harap isi email dan kata sandi.');
-    return;
-  }
-
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    showError('Format email tidak valid.');
-    return;
-  }
+  if (!email || !password) { showError('Harap isi email dan kata sandi.'); return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showError('Format email tidak valid.'); return; }
 
   setLoading(true);
 
   try {
     // 1. Sign in
-    const { data: signInData, error: signInError } = await supabaseClient.auth.signInWithPassword({
-      email,
-      password
-    });
+    const { data: signInData, error: signInError } = await supabaseClient.auth.signInWithPassword({ email, password });
 
     if (signInError) {
+      await insertLoginHistory(email, 'failed'); // dari supabase.js
       setLoading(false);
       showError('Email atau kata sandi salah.');
       return;
@@ -134,48 +110,44 @@ async function doLogin() {
 
     const userId = signInData?.user?.id;
     if (!userId) {
+      await insertLoginHistory(email, 'failed');
       setLoading(false);
       showError('Gagal mendapatkan data user. Coba lagi.');
       return;
     }
 
-    // 2. Cek role — pakai fallback dua lapis
+    // 2. Cek role
     const role = await getAdminRole(userId);
-    console.log('Role akhir:', role);
 
     if (role !== 'admin') {
       await supabaseClient.auth.signOut();
+      await insertLoginHistory(email, 'failed');
       setLoading(false);
-      showError(role
-        ? 'Akun ini tidak memiliki akses admin.'
-        : 'Profil admin tidak ditemukan. Pastikan akun sudah terdaftar dengan benar.');
+      showError(role ? 'Akun ini tidak memiliki akses admin.' : 'Profil admin tidak ditemukan.');
       return;
     }
 
     // 3. Sukses
+    await insertLoginHistory(email, 'success');
     setLoading(false);
     showToast('Berhasil masuk. Mengalihkan...', 'success');
-    setTimeout(() => {
-      window.location.href = 'index-admin.html';
-    }, 800);
+    setTimeout(() => { window.location.href = 'index-admin.html'; }, 800);
 
   } catch (err) {
     console.error('Login error:', err);
+    await insertLoginHistory(email || '', 'failed');
     setLoading(false);
     showError('Terjadi kesalahan. Coba lagi.');
   }
 }
 
-/* ── Auto redirect jika sudah login sebagai admin ───────────── */
+/* ── Auto redirect jika sudah login ────────────────────────── */
 async function checkExistingSession() {
   try {
     const { data: { session } } = await supabaseClient.auth.getSession();
     if (!session?.user) return;
-
     const role = await getAdminRole(session.user.id);
-    if (role === 'admin') {
-      window.location.href = 'index-admin.html';
-    }
+    if (role === 'admin') window.location.href = 'index-admin.html';
   } catch (err) {
     console.warn('Session check:', err);
   }
